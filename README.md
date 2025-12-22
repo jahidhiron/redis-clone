@@ -1,4 +1,4 @@
-# Redis-Style Server
+# Redis Server Clone
 
 This repository implements a simple Redis-style server in Python. The server listens for client connections, processes various Redis-like commands, and interacts with a key-value data store. It supports basic Redis commands like `PING`, `ECHO`, `SET`, `GET`, `DEL`, `EXISTS`, `KEYS`, `FLUSHALL`, and `INFO`.
 
