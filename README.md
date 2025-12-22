@@ -1,95 +1,91 @@
-# TCPServer — A Simple Multi-Threaded Redis-Style TCP Server
+# Redis-Style Server
 
-This project implements a lightweight TCP server in Python that behaves similarly to Redis for basic commands.  
-It supports multiple clients, handles graceful shutdowns, and demonstrates how to build custom network protocols.
+This repository implements a simple Redis-style server in Python. The server listens for client connections, processes various Redis-like commands, and interacts with a key-value data store. It supports basic Redis commands like `PING`, `ECHO`, `SET`, `GET`, `DEL`, `EXISTS`, `KEYS`, `FLUSHALL`, and `INFO`.
 
----
+## File Structure
 
-## Features
+- `redis_server.py`: Contains the implementation of the `RedisServer` class. This class handles client connections, accepts commands, processes them, and manages the server lifecycle.
+- `command_handler.py`: Contains the `CommandHandler` class, which processes commands sent to the server and interacts with the `DataStore` for data management.
+- `storage.py`: Contains the `DataStore` class, a simple in-memory key-value store that simulates Redis data storage.
+- `response.py`: Contains utility functions for formatting responses, such as `ok()`, `pong()`, `error()`, etc.
 
-- Multi-threaded TCP server
-- Handles multiple client connections simultaneously
-- Supports simple commands:
-  - `PING` → responds with `+PONG`
-  - Any other input → `-ERR unknown command`
-- Graceful shutdown using `Ctrl + C` (Windows-friendly)
-- Uses daemon threads for safe exit
-- Includes connection logging & error handling
-- Wakes every 1 second to allow interruption
-- Minimal Redis-like protocol behavior
+## Commands Supported
 
----
+### PING
 
-## How It Works
+- Response: `+PONG
+`
+- Used to check if the server is alive.
 
-- The server listens on **localhost:6377**
-- Each new connection is handled in a **daemon thread**
-- The server loop uses `settimeout(1.0)` to detect `KeyboardInterrupt` cleanly
-- The client handler:
-  - Receives raw TCP data
-  - Decodes input into text
-  - Checks for supported commands
-  - Responds accordingly
-  - Closes the client connection safely
+### ECHO
 
----
+- Response: `+<value>
+`
+- Echoes back the given input.
 
-## Project Structure
+### SET
 
-```
-├── tcp_server.py # Main server implementation
-└── README.md # Documentation file
-```
+- Arguments: `<key> <value>`
+- Sets the value for a given key.
+- Response: `+OK
+`
 
----
+### GET
 
-## Requirements
+- Arguments: `<key>`
+- Retrieves the value for a given key.
+- Response: `$<value>
+`
 
-- Python **3.8+**
-- No external dependencies
+### DEL
 
----
+- Arguments: `<key1> <key2> ...`
+- Deletes the specified keys.
+- Response: `:<number_of_deleted_keys>
+`
 
-## Running the Server
+### EXISTS
 
-```bash
-python tcp_server.py
-```
+- Arguments: `<key1> <key2> ...`
+- Checks if the specified keys exist.
+- Response: `:<number_of_existing_keys>
+`
 
-## Output
+### KEYS
 
-```bash
-Server listening on localhost:6379
-```
+- No arguments.
+- Lists all keys in the data store.
+- Response: `*<number_of_keys>
+<key1>
+<key2>
+...`
 
-## Testing Server
+### FLUSHALL
 
-### Open Seperate Terminal and run bellow command
+- No arguments.
+- Clears all data from the data store.
+- Response: `+OK
+`
 
-```bash
-telnet localhost 6379 (make sure you are using linux/wsl)
-PING
+### INFO
 
-```
+- No arguments.
+- Returns basic server and keyspace information.
+- Response: Information about the server, including version and keyspace status.
 
-### Expected Server Response:
+## How to Run the Server
 
-```bash
-+PONG
+1. Clone this repository:
 
-```
+   ```bash
+   git clone git@github.com:jahidhiron/redis-clone.git
+   git checkout feat/redis-init
+   ```
 
-### Open Another Seperate Terminal and run bellow command
+2. Start the server:
 
-```bash
-telnet localhost 6379 (make sure you are using linux/wsl)
-hello
+   ```bash
+   python main.py
+   ```
 
-```
-
-### Expected Server Response:
-
-```bash
--ERR unknown command
-
-```
+3. The server will start listening on `localhost:6379`.
