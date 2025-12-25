@@ -17,18 +17,25 @@ This repository implements a simple Redis-style server in Python. The server lis
 `
 - Used to check if the server is alive.
 
+---
+
 ### ECHO
 
 - Response: `+<value>
 `
 - Echoes back the given input.
 
+---
+
 ### SET
 
-- Arguments: `<key> <value>`
-- Sets the value for a given key.
-- Response: `+OK
-`
+- Arguments: `<key> <value> [EX seconds]`
+- Description: Sets the value for a given key. Optionally sets an expiration time in seconds.
+- Response:
+
+## `
+
+---
 
 ### GET
 
@@ -37,6 +44,8 @@ This repository implements a simple Redis-style server in Python. The server lis
 - Response: `$<value>
 `
 
+---
+
 ### DEL
 
 - Arguments: `<key1> <key2> ...`
@@ -44,12 +53,16 @@ This repository implements a simple Redis-style server in Python. The server lis
 - Response: `:<number_of_deleted_keys>
 `
 
+---
+
 ### EXISTS
 
 - Arguments: `<key1> <key2> ...`
 - Checks if the specified keys exist.
 - Response: `:<number_of_existing_keys>
 `
+
+---
 
 ### KEYS
 
@@ -59,6 +72,64 @@ This repository implements a simple Redis-style server in Python. The server lis
 <key1>
 <key2>
 ...`
+
+---
+
+### EXPIRE
+
+- Arguments: `<key> <seconds>`
+- Description: Sets a time-to-live (TTL) in seconds for a key.
+- Response:
+
+---
+
+### EXPIREAT
+
+- Arguments: `<key> <unix_timestamp>`
+- Description: Sets an expiration time for a key using a UNIX timestamp.
+- Response:
+
+---
+
+### TTL
+
+- Arguments: `<key>`
+- Description: Returns the remaining time-to-live of a key in seconds.
+- Response:
+
+---
+
+### PTTL
+
+- Arguments: `<key>`
+- Description: Returns the remaining time-to-live of a key in milliseconds.
+- Response:
+
+---
+
+### PERSIST
+
+- Arguments: `<key>`
+- Description: Removes the expiration from a key, making it persistent.
+- Response:
+
+---
+
+### PERSIST
+
+- Arguments: `<key>`
+- Description: Removes the expiration from a key, making it persistent.
+- Response:
+
+---
+
+### TYPE
+
+- Arguments: `<key>`
+- Description: Returns the Redis-style data type of the key.
+- Response:
+
+---
 
 ### FLUSHALL
 
