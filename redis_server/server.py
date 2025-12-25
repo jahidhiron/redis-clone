@@ -1,30 +1,26 @@
 import socket
 import select
+import time
 from .command import CommandHandler
 from .storage import DataStore
 
+
 class RedisServer:
     """
-    A simple Redis-style server that listens for client connections, processes commands,
-    and handles multiple clients concurrently.
+    A lightweight Redis-style TCP server that supports multiple concurrent clients
+    using non-blocking sockets and `select`.
 
-    Attributes:
-        host (str): The host address the server will listen on.
-        port (int): The port number the server will bind to.
-        running (bool): A flag indicating whether the server is running.
-        server_socket (socket.socket): The server's socket for listening for client connections.
-        clients (dict): A dictionary holding connected clients and their associated data.
-        storage (DataStore): An instance of the DataStore class for managing server data.
-        command_handler (CommandHandler): An instance of the CommandHandler to process incoming commands.
+    The server accepts client connections, parses incoming commands terminated by CRLF,
+    delegates command execution to a CommandHandler, and periodically cleans up expired keys.
     """
 
-    def __init__(self, host='localhost', port=6379):
+    def __init__(self, host: str = "localhost", port: int = 6379):
         """
-        Initializes a new RedisServer instance.
+        Initialize the Redis-style server.
 
         Args:
-            host (str): The host address to bind the server to. Defaults to 'localhost'.
-            port (int): The port number to bind the server to. Defaults to 6379.
+            host (str): Hostname or IP address to bind the server.
+            port (int): TCP port number to listen on.
         """
         self.host = host
         self.port = port
@@ -34,138 +30,164 @@ class RedisServer:
         self.storage = DataStore()
         self.command_handler = CommandHandler(self.storage)
 
+        # Background cleanup tracking
+        self.last_cleanup_time = time.time()
+        self.cleanup_interval = 0.1  # seconds (100 ms)
+
     def start(self):
         """
-        Starts the server by binding the socket to the specified host and port,
-        and begins listening for incoming client connections. This method also starts
-        the event loop to manage incoming requests from clients.
+        Start the TCP server and enter the main event loop.
 
-        Sets the server socket to non-blocking mode and enters the event loop to handle
-        client interactions.
+        This method creates a non-blocking server socket, binds it to the configured
+        host and port, and continuously listens for client activity until stopped.
         """
         self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server_socket.bind((self.host, self.port))
         self.server_socket.listen()
         self.server_socket.setblocking(False)
+
         self.running = True
-        
         print(f"Redis-style server listening on {self.host}:{self.port}")
         self._event_loop()
 
     def _event_loop(self):
         """
-        The main event loop that listens for incoming client connections and handles client activity.
-        The loop monitors the server socket and client sockets using `select.select`.
-        It processes incoming data, accepting new clients or handling existing ones.
+        Main event loop.
 
-        The loop exits when the server is stopped or a KeyboardInterrupt is raised.
+        Uses `select.select` to monitor the server socket and all connected client sockets
+        for readable events. Handles new connections, client input, and periodic cleanup
+        of expired keys.
         """
         while self.running:
             try:
-                read, _, _ = select.select(
+                readable, _, _ = select.select(
                     [self.server_socket] + list(self.clients.keys()),
-                    [], [], 1.0
+                    [],
+                    [],
+                    0.05  # 50 ms timeout
                 )
-                
-                for sock in read:
+
+                for sock in readable:
                     if sock is self.server_socket:
                         self._accept_client()
                     else:
                         self._handle_client(sock)
-                        
+
+                current_time = time.time()
+                if current_time - self.last_cleanup_time >= self.cleanup_interval:
+                    self._background_cleanup()
+                    self.last_cleanup_time = current_time
+
             except KeyboardInterrupt:
                 break
-            except Exception as e:
-                print(f"Event loop error: {e}")
+            except Exception as exc:
+                print(f"Event loop error: {exc}")
 
     def _accept_client(self):
         """
-        Accepts a new client connection, adds the client to the client list, and sends
-        a "+OK" response to acknowledge the connection.
+        Accept a new client connection.
 
-        This method sets the client's socket to non-blocking mode and stores its address
-        and an empty buffer for receiving data.
+        The client socket is set to non-blocking mode and tracked with an
+        associated receive buffer.
         """
-        client, addr = self.server_socket.accept()
-        client.setblocking(False)
-        self.clients[client] = {"addr": addr, "buffer": b""}
-        client.send(b"+OK\r\n")
+        try:
+            client, addr = self.server_socket.accept()
+            client.setblocking(False)
+            self.clients[client] = {"addr": addr, "buffer": b""}
+            print(f"Client connected from {addr}")
+        except Exception as exc:
+            print(f"Error accepting client: {exc}")
 
-    def _handle_client(self, client):
+    def _handle_client(self, client: socket.socket):
         """
-        Handles data received from a client. If the client disconnects, it is removed
-        from the client list. Otherwise, the data is added to the client's buffer and
-        processed.
+        Receive and process incoming data from a connected client.
 
-        Args:
-            client (socket.socket): The client socket to handle data for.
+        If the client disconnects or an error occurs, the client is removed.
         """
         try:
             data = client.recv(4096)
             if not data:
                 self._disconnect_client(client)
                 return
-                
+
             self.clients[client]["buffer"] += data
             self._process_buffer(client)
-            
+
         except ConnectionError:
             self._disconnect_client(client)
+        except Exception as exc:
+            print(f"Error handling client: {exc}")
+            self._disconnect_client(client)
 
-    def _process_buffer(self, client):
+    def _process_buffer(self, client: socket.socket):
         """
-        Processes the data in a client's buffer. If a complete command (ending with '\r\n')
-        is present in the buffer, it is extracted and passed to the command handler for execution.
+        Parse and execute complete commands from a client's buffer.
 
-        Args:
-            client (socket.socket): The client whose buffer is being processed.
+        Commands are expected to be delimited by CRLF (`\\r\\n`).
+        Partial commands are preserved until more data arrives.
         """
         buffer = self.clients[client]["buffer"]
-        
+
         while b"\r\n" in buffer:
             command, buffer = buffer.split(b"\r\n", 1)
             if command:
-                response = self._process_command(command.decode())
-                client.send(response)
-        
+                try:
+                    response = self._process_command(command.decode("utf-8"))
+                    client.send(response)
+                except Exception as exc:
+                    error_response = f"-ERR {exc}\r\n".encode()
+                    client.send(error_response)
+
         self.clients[client]["buffer"] = buffer
 
-    def _process_command(self, command_line):
+    def _process_command(self, command_line: str) -> bytes:
         """
-        Processes an incoming command by splitting the command line into parts and passing
-        it to the command handler for execution.
+        Execute a single command line.
 
         Args:
-            command_line (str): The command string to process.
+            command_line (str): Raw command string received from the client.
 
         Returns:
-            bytes: The response to the command.
+            bytes: Encoded response suitable for sending over the socket.
         """
         parts = command_line.strip().split()
         if not parts:
-            return error("empty command")
+            return b"-ERR empty command\r\n"
         return self.command_handler.execute(parts[0], *parts[1:])
 
-    def _disconnect_client(self, client):
+    def _background_cleanup(self):
         """
-        Disconnects a client by closing the connection and removing it from the client list.
+        Perform periodic cleanup of expired keys in the data store.
+        """
+        try:
+            expired_count = self.storage.cleanup_expired_keys()
+            if expired_count > 0:
+                print(f"Cleaned up {expired_count} expired keys")
+        except Exception as exc:
+            print(f"Background cleanup error: {exc}")
 
-        Args:
-            client (socket.socket): The client socket to disconnect.
+    def _disconnect_client(self, client: socket.socket):
         """
-        client.close()
-        self.clients.pop(client, None)
+        Disconnect and remove a client.
+
+        Safely closes the socket and removes the client from tracking.
+        """
+        try:
+            addr = self.clients.get(client, {}).get("addr", "unknown")
+            print(f"Client {addr} disconnected")
+            client.close()
+            self.clients.pop(client, None)
+        except Exception as exc:
+            print(f"Error disconnecting client: {exc}")
 
     def stop(self):
         """
-        Stops the server by closing all client connections and shutting down the server socket.
-        The server stops accepting new connections and processes any remaining data.
-
-        This method sets the `running` flag to False and closes all active client connections.
+        Stop the server and close all active connections.
         """
         self.running = False
         for client in list(self.clients.keys()):
             self._disconnect_client(client)
         if self.server_socket:
             self.server_socket.close()
+        print("Server stopped")
